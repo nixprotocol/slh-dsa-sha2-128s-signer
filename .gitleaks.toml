@@ -1,0 +1,8 @@
+title = "gitleaks config for slh-dsa-sha2-128s-signer"
+
+# Public deterministic test material only; never used for funds.
+[[allowlists]]
+description = "Public documentation examples"
+paths = [
+  '''README\.md''',
+]

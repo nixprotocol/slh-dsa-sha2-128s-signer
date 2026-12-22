@@ -1,0 +1,110 @@
+SPDX-License-Identifier: (LicenseRef-SPHINCS-PLUS-Public-Domain OR CC0-1.0 OR 0BSD OR MIT-0) AND MIT
+
+Upstream attribution
+====================
+
+The C sources in this directory are adapted from:
+
+- nconsigny/SPHINCS- at commit 61b63f1aa07c630747db080f65fc5f9e23141d2d
+  (signers/sphincsplus-128-24/), Copyright (c) 2026 Nicolas Consigny
+  <nicolas@ethereum.org>, licensed under the MIT License reproduced below.
+  https://github.com/nconsigny/SPHINCS-
+
+- That implementation is a fork of the SPHINCS+ reference implementation
+  (https://github.com/sphincs/sphincsplus), whose LICENSE file states the
+  SPDX expression above and offers a choice between the SPHINCS+ public-domain
+  declaration (LicenseRef-SPHINCS-PLUS-Public-Domain), CC0-1.0, 0BSD, or
+  MIT-0, combined with MIT. The upstream LICENSE contains no additional
+  license-body text beyond that SPDX line; the MIT License below is reproduced
+  from the nconsigny/SPHINCS- root LICENSE, followed by the 0BSD and MIT-0
+  option texts.
+
+NixWallet adaptations (2026-12)
+===============================
+
+- Parameter row changed to final FIPS 205 SLH-DSA-SHA2-128s
+  (n=16, h=63, d=7, h'=9, a=12, k=14, w=16, m=30; signature 7,856 bytes;
+  public key 32 bytes PK.seed || PK.root; secret key 64 bytes).
+- Added the WASM API entry point c/slh128s_wasm.c
+  (slh128s_keygen / slh128s_sign_digest / slh128s_wipe) and deterministic
+  randombytes behavior for the WASM build.
+- Added the 128s-only fixed top-layer XMSS tree cache (c/top_tree_cache.c/.h
+  and sign.c hooks) and the -O3 -flto / fixed 32 MiB linear-memory build.
+- Added the sha256_inc_finalize sub-block guard in c/sha2.c, FIPS 205
+  ADRSc packing and MSB-first FORS index handling, and related changes listed
+  in the NixWallet repository's upstream-patches/README.md.
+- Original files retain their upstream copyright and attribution notices.
+  NixWallet's own modifications are MIT-licensed (see ../LICENSE).
+
+The MIT License (upstream nconsigny/SPHINCS- root LICENSE)
+=========================================================
+
+MIT License
+
+Copyright (c) 2026 Nicolas Consigny <nicolas@ethereum.org>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Third-party components of upstream are NOT covered by the above and retain
+their own licensing and authorship (e.g. vendored forge-std / OpenZeppelin in
+the upstream repo; not included in this directory).
+
+0BSD option (SPDX: 0BSD)
+========================
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY
+AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM
+LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR
+OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
+PERFORMANCE OF THIS SOFTWARE.
+
+MIT No Attribution option (SPDX: MIT-0)
+=======================================
+
+MIT No Attribution
+
+Copyright 2026 Nicolas Consigny <nicolas@ethereum.org> and SPHINCS+ contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+of the Software, and to permit persons to whom the Software is furnished to do
+so.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+CC0-1.0 / SPHINCS+ public domain option
+=======================================
+
+The upstream SPDX expression also permits use under CC0 1.0 Universal
+(https://creativecommons.org/publicdomain/zero/1.0/legalcode) or the
+SPHINCS+ reference implementation's public-domain declaration
+(LicenseRef-SPHINCS-PLUS-Public-Domain).

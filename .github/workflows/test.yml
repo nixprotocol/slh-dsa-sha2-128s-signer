@@ -1,0 +1,45 @@
+name: Signer tests
+
+# Manual-only CI: start from the Actions tab (workflow_dispatch); it does not
+# run automatically on pushes, tags, or pull requests.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  c-tests:
+    name: Native C tests + lint
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: Lint
+        run: node scripts/lint.mjs
+      - name: Native C tests
+        run: node scripts/test-c.mjs
+
+  wasm:
+    name: WASM pinned rebuild (Emscripten 6.0.13)
+    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - uses: mymindstorm/setup-emsdk@4528d102f7230f0e7b276855c01ea1159be0e984 # v16
+        with:
+          version: 6.0.13
+      - name: Rebuild and check pinned hashes
+        run: ./build-wasm.sh
+      - name: Audit built artifacts
+        run: node scripts/check-integrity.mjs

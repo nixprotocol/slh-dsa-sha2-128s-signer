@@ -1,0 +1,42 @@
+name: Bug report
+description: Report a correctness, build, or compatibility problem (not a security vulnerability)
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not use this form for suspected security vulnerabilities. Report
+        those privately per [SECURITY.md](https://github.com/nixprotocol/slh-dsa-sha2-128s-signer/blob/main/SECURITY.md).
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: A clear description of the problem and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction
+      description: Minimal steps or code, including the input vector/seed if relevant (never use real funds or production keys).
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version / commit
+      placeholder: v0.1.0 or commit SHA
+    validations:
+      required: true
+  - type: input
+    id: hashes
+    attributes:
+      label: Artifact hashes (if relevant)
+      description: SHA-256 of the release artifact slh128s_wasm.wasm (and built glue if relevant)
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: OS, Node version, Emscripten version, C compiler
+    validations:
+      required: true

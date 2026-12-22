@@ -1,0 +1,43 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Build, verify, and publish WASM artifact
+    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - uses: mymindstorm/setup-emsdk@4528d102f7230f0e7b276855c01ea1159be0e984 # v16
+        with:
+          version: 6.0.13
+      - name: Lint and native C tests
+        run: |
+          node scripts/lint.mjs
+          node scripts/test-c.mjs
+      - name: Build pinned WASM
+        run: ./build-wasm.sh
+      - name: Audit built artifacts
+        run: node scripts/check-integrity.mjs
+      - name: Publish WASM release artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/slh128s_wasm.wasm \
+            --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
