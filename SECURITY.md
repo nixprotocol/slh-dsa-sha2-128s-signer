@@ -22,8 +22,16 @@ This repository contains the standalone C/WASM signer for final FIPS 205
 SLH-DSA-SHA2-128s (pure mode, empty context): `c/`, `build-wasm.sh`, native
 tests, and the release workflow that publishes `dist/slh128s_wasm.wasm`.
 
-- Secret keys are loaded and used inside the WASM module; callers receive only
-  the public key and signatures.
+- The WASM API accepts a 48-byte seed and returns only the public key and
+  signatures, but this is **API containment, not key isolation**. The module
+  exports `HEAPU8`, exposing its entire linear memory, including the stored
+  secret key and caller-supplied seed buffers. The seed (the first 48 bytes of
+  the stored secret key) remains discoverable in module memory until
+  `_slh128s_wipe()`; stack temporaries and caller-side buffers may also retain
+  copies. `_slh128s_wipe()` zeroes the module's stored 64-byte secret-key buffer
+  but does not scrub copies held elsewhere. Callers must clear their own seed
+  buffers after key generation, call `_slh128s_wipe()` when done, and treat any
+  code sharing the module's memory realm as trusted.
 - The signer performs no network I/O and reads no files at runtime; the WASM
   binary is loaded by the embedding host.
 - The signer does not verify signatures on-chain. The canonical Solidity

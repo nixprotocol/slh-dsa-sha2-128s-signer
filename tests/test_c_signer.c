@@ -1,12 +1,20 @@
 /*
  * Native C tests for the 128s signer's SHA-256 boundary handling, top-layer
- * tree cache differential equivalence, cache fallbacks, and multi-key process
- * behaviour. Run through `scripts/test-c.mjs`, which compiles this file and
- * checks the printed SHA-256/MGF1 outputs against Node's crypto module.
+ * tree cache differential equivalence, cache fallbacks, multi-key process
+ * behaviour, NIST ACVP SLH-DSA-SHA2-128s conformance (keyGen, sigGen, sigVer,
+ * including the exact pure/empty-context envelope), and the WASM wrapper API
+ * compiled natively. Run through `scripts/test-c.mjs`, which compiles this
+ * file, generates acvp_vectors.h from tests/vectors/slh-dsa-sha2-128s-acvp.json,
+ * and checks the printed SHA-256/MGF1 outputs against Node's crypto module.
  *
  * Output protocol (parsed by scripts/test-c.mjs):
  *   HASH <label> <input-hex> <digest-hex>
  *   MGF1 <outlen> <seed-hex> <out-hex>
+ *   ACVP_KEYGEN <tcId> PASS|FAIL
+ *   ACVP_SIGGEN <tgId>/<tcId> PASS|FAIL
+ *   ACVP_PURE_EMPTY <tgId>/<tcId> PASS|FAIL
+ *   ACVP_SIGVER <tgId>/<tcId> PASS|FAIL
+ *   ACVP_WRAPPER_ENVELOPE PASS|FAIL
  *   <TEST NAME> PASS|FAIL
  *   ALL C TESTS PASSED
  */
@@ -25,7 +33,16 @@
 #include "sha2.h"
 #include "top_tree_cache.h"
 
+#include "acvp_vectors.h"
+
 extern void set_rng_buffer(const unsigned char *buf, unsigned long long len);
+
+/* Public WASM API entry points from c/slh128s_wasm.c, exercised natively. */
+extern int slh128s_keygen(const unsigned char *seed48, unsigned char *pk32);
+extern int slh128s_sign_digest(const unsigned char *digest32,
+                               const unsigned char *optrand16,
+                               unsigned char *sig);
+extern int slh128s_wipe(void);
 
 static void print_hex(const unsigned char *buf, size_t len)
 {
@@ -299,10 +316,328 @@ static void top_cache_tests(void)
     printf("MULTIKEY PASS\n");
 }
 
+static int hex_nibble(int c)
+{
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+static unsigned char *hex_decode(const char *hex, size_t *out_len)
+{
+    size_t n = (hex == NULL) ? 0 : strlen(hex);
+    if (n % 2 != 0) {
+        fprintf(stderr, "odd-length hex string\n");
+        exit(1);
+    }
+    unsigned char *buf = malloc(n / 2 + 1);
+    if (buf == NULL) {
+        fprintf(stderr, "out of memory\n");
+        exit(1);
+    }
+    for (size_t i = 0; i < n / 2; i++) {
+        int hi = hex_nibble((unsigned char)hex[2 * i]);
+        int lo = hex_nibble((unsigned char)hex[2 * i + 1]);
+        if (hi < 0 || lo < 0) {
+            fprintf(stderr, "invalid hex string\n");
+            exit(1);
+        }
+        buf[i] = (unsigned char)((hi << 4) | lo);
+    }
+    *out_len = n / 2;
+    return buf;
+}
+
+/* FIPS 205 external pure envelope: 0x00 || len(ctx) || ctx || M. */
+static unsigned char *wrap_pure_message(const unsigned char *ctx, size_t ctx_len,
+                                        const unsigned char *msg, size_t msg_len,
+                                        size_t *out_len)
+{
+    if (ctx_len > 255) {
+        fprintf(stderr, "context length exceeds 255 bytes\n");
+        exit(1);
+    }
+    size_t len = 2 + ctx_len + msg_len;
+    unsigned char *out = malloc(len + 1);
+    if (out == NULL) {
+        fprintf(stderr, "out of memory\n");
+        exit(1);
+    }
+    out[0] = 0x00;
+    out[1] = (unsigned char)ctx_len;
+    if (ctx_len > 0) memcpy(out + 2, ctx, ctx_len);
+    if (msg_len > 0) memcpy(out + 2 + ctx_len, msg, msg_len);
+    *out_len = len;
+    return out;
+}
+
+static int acvp_keygen_tests(void)
+{
+    int failures = 0;
+    for (size_t i = 0; i < ACVP_KEYGEN_COUNT; i++) {
+        const acvp_keygen_vector *v = &ACVP_KEYGEN[i];
+        size_t seed_len = 0, sk_len = 0, pk_len = 0;
+        unsigned char *seed = hex_decode(v->seed, &seed_len);
+        unsigned char *exp_sk = hex_decode(v->sk, &sk_len);
+        unsigned char *exp_pk = hex_decode(v->pk, &pk_len);
+        int ok = seed_len == CRYPTO_SEEDBYTES &&
+                 sk_len == CRYPTO_SECRETKEYBYTES &&
+                 pk_len == CRYPTO_PUBLICKEYBYTES;
+
+        unsigned char pk[CRYPTO_PUBLICKEYBYTES];
+        unsigned char sk[CRYPTO_SECRETKEYBYTES];
+        if (ok) {
+            if (crypto_sign_seed_keypair(pk, sk, seed) != 0 ||
+                memcmp(pk, exp_pk, pk_len) != 0 ||
+                memcmp(sk, exp_sk, sk_len) != 0) {
+                ok = 0;
+            }
+        }
+
+        /* Exercise the public WASM wrapper's keygen entry point natively. */
+        if (ok) {
+            unsigned char wrapper_pk[CRYPTO_PUBLICKEYBYTES];
+            if (slh128s_wipe() != 0 ||
+                slh128s_keygen(seed, wrapper_pk) != 0 ||
+                memcmp(wrapper_pk, exp_pk, pk_len) != 0 ||
+                slh128s_keygen(seed, wrapper_pk) != -5) {
+                ok = 0;
+            }
+        }
+
+        printf("ACVP_KEYGEN %u %s\n", v->tc_id, ok ? "PASS" : "FAIL");
+        if (!ok) failures++;
+        free(seed);
+        free(exp_sk);
+        free(exp_pk);
+    }
+    slh128s_wipe();
+    return failures;
+}
+
+static int acvp_siggen_tests(void)
+{
+    int failures = 0;
+    for (size_t i = 0; i < ACVP_SIGGEN_COUNT; i++) {
+        const acvp_siggen_vector *v = &ACVP_SIGGEN[i];
+        size_t sk_len = 0, msg_len = 0, exp_sig_len = 0;
+        size_t ctx_len = 0, rand_len = 0;
+        unsigned char *sk = hex_decode(v->sk, &sk_len);
+        unsigned char *msg = hex_decode(v->message, &msg_len);
+        unsigned char *exp_sig = hex_decode(v->signature, &exp_sig_len);
+        unsigned char *ctx = NULL;
+        unsigned char *add_rand = NULL;
+        if (v->external_pure) ctx = hex_decode(v->context, &ctx_len);
+        if (!v->deterministic) {
+            add_rand = hex_decode(v->additional_randomness, &rand_len);
+        }
+
+        int ok = sk_len == CRYPTO_SECRETKEYBYTES &&
+                 exp_sig_len == CRYPTO_BYTES &&
+                 (!v->external_pure || ctx_len <= 255) &&
+                 (v->deterministic || rand_len == SPX_N);
+
+        size_t m_len = 0;
+        unsigned char *m = NULL;
+        unsigned char optrand[SPX_N];
+        unsigned char sig[CRYPTO_BYTES];
+        size_t siglen = 0;
+
+        if (ok) {
+            if (v->external_pure) {
+                m = wrap_pure_message(ctx, ctx_len, msg, msg_len, &m_len);
+            } else {
+                m_len = msg_len;
+                m = malloc(m_len + 1);
+                if (m == NULL) {
+                    fprintf(stderr, "out of memory\n");
+                    exit(1);
+                }
+                if (m_len > 0) memcpy(m, msg, m_len);
+            }
+            if (v->deterministic) {
+                /* FIPS 205 deterministic signing sets opt_rand = PK.seed. */
+                memcpy(optrand, sk + 2 * SPX_N, SPX_N);
+            } else {
+                memcpy(optrand, add_rand, SPX_N);
+            }
+
+            set_rng_buffer(optrand, SPX_N);
+            if (crypto_sign_signature(sig, &siglen, m, m_len, sk) != 0 ||
+                siglen != CRYPTO_BYTES ||
+                memcmp(sig, exp_sig, CRYPTO_BYTES) != 0) {
+                ok = 0;
+            }
+
+            const unsigned char *pk = sk + 2 * SPX_N;
+            if (crypto_sign_verify(exp_sig, exp_sig_len, m, m_len, pk) != 0) {
+                ok = 0;
+            }
+
+            /* The pure/empty-context envelope is mandatory: the signature
+               must not verify under the bare message without 0x00 0x00. */
+            if (v->external_pure && ctx_len == 0) {
+                if (crypto_sign_verify(exp_sig, exp_sig_len, msg, msg_len, pk) == 0) {
+                    ok = 0;
+                }
+            }
+        }
+
+        printf("ACVP_SIGGEN %u/%u %s\n", v->tg_id, v->tc_id, ok ? "PASS" : "FAIL");
+        if (v->external_pure && ctx_len == 0) {
+            printf("ACVP_PURE_EMPTY %u/%u %s\n", v->tg_id, v->tc_id,
+                   ok ? "PASS" : "FAIL");
+        }
+        if (!ok) failures++;
+        free(sk);
+        free(msg);
+        free(exp_sig);
+        free(ctx);
+        free(add_rand);
+        free(m);
+    }
+    return failures;
+}
+
+static int acvp_sigver_tests(void)
+{
+    int failures = 0;
+    for (size_t i = 0; i < ACVP_SIGVER_COUNT; i++) {
+        const acvp_sigver_vector *v = &ACVP_SIGVER[i];
+        size_t pk_len = 0, sig_len = 0, msg_len = 0, ctx_len = 0;
+        unsigned char *pk = hex_decode(v->pk, &pk_len);
+        unsigned char *sig = hex_decode(v->signature, &sig_len);
+        unsigned char *msg = hex_decode(v->message, &msg_len);
+        unsigned char *ctx = NULL;
+        if (v->external_pure) ctx = hex_decode(v->context, &ctx_len);
+
+        int ok = pk_len == CRYPTO_PUBLICKEYBYTES &&
+                 (!v->external_pure || ctx_len <= 255);
+        size_t m_len = 0;
+        unsigned char *m = NULL;
+        if (ok) {
+            if (v->external_pure) {
+                m = wrap_pure_message(ctx, ctx_len, msg, msg_len, &m_len);
+            } else {
+                m_len = msg_len;
+                m = malloc(m_len + 1);
+                if (m == NULL) {
+                    fprintf(stderr, "out of memory\n");
+                    exit(1);
+                }
+                if (m_len > 0) memcpy(m, msg, m_len);
+            }
+            int rc = crypto_sign_verify(sig, sig_len, m, m_len, pk);
+            if (v->expected_pass ? (rc != 0) : (rc == 0)) {
+                ok = 0;
+            }
+        }
+
+        printf("ACVP_SIGVER %u/%u %s\n", v->tg_id, v->tc_id, ok ? "PASS" : "FAIL");
+        if (!ok) failures++;
+        free(pk);
+        free(sig);
+        free(msg);
+        free(ctx);
+        free(m);
+    }
+    return failures;
+}
+
+/* Exercises the public WASM wrapper natively against the exact pure/empty-
+   context digest envelope: slh128s_sign_digest(digest32, optrand16) signs
+   M' = 0x00 0x00 || digest32. The expected signature is an independently
+   generated (OpenSSL 3.5.9 deterministic) FIPS 205 KAT for ACVP keyGen tcId 1. */
+static int acvp_wrapper_envelope_test(void)
+{
+    const acvp_envelope_kat *kat = &ACVP_ENVELOPE_KAT;
+    const acvp_keygen_vector *key = NULL;
+    for (size_t i = 0; i < ACVP_KEYGEN_COUNT; i++) {
+        if (ACVP_KEYGEN[i].tc_id == kat->keygen_tc_id) {
+            key = &ACVP_KEYGEN[i];
+            break;
+        }
+    }
+    if (key == NULL) {
+        fprintf(stderr, "missing keyGen vector for envelope KAT\n");
+        exit(1);
+    }
+
+    size_t seed_len = 0, digest_len = 0, optrand_len = 0, exp_sig_len = 0;
+    size_t pk_len = 0;
+    unsigned char *seed = hex_decode(key->seed, &seed_len);
+    unsigned char *digest = hex_decode(kat->digest, &digest_len);
+    unsigned char *optrand = hex_decode(kat->optrand, &optrand_len);
+    unsigned char *exp_sig = hex_decode(kat->signature, &exp_sig_len);
+    unsigned char *exp_pk = hex_decode(key->pk, &pk_len);
+
+    int ok = seed_len == CRYPTO_SEEDBYTES &&
+             digest_len == 32 &&
+             optrand_len == SPX_N &&
+             exp_sig_len == CRYPTO_BYTES &&
+             pk_len == CRYPTO_PUBLICKEYBYTES;
+
+    unsigned char pk[CRYPTO_PUBLICKEYBYTES];
+    unsigned char sig[CRYPTO_BYTES];
+    unsigned char m[34];
+    if (ok) {
+        if (slh128s_wipe() != 0 ||
+            slh128s_keygen(seed, pk) != 0 ||
+            memcmp(pk, exp_pk, pk_len) != 0 ||
+            slh128s_sign_digest(digest, optrand, sig) != 0 ||
+            memcmp(sig, exp_sig, CRYPTO_BYTES) != 0) {
+            ok = 0;
+        }
+        m[0] = 0x00;
+        m[1] = 0x00;
+        memcpy(m + 2, digest, 32);
+        if (ok && crypto_sign_verify(sig, CRYPTO_BYTES, m, sizeof(m), pk) != 0) {
+            ok = 0;
+        }
+        /* Randomized optrand must change the signature but stay valid. */
+        unsigned char rnd_optrand[SPX_N];
+        memcpy(rnd_optrand, optrand, SPX_N);
+        rnd_optrand[0] ^= 0x01;
+        unsigned char sig2[CRYPTO_BYTES];
+        if (ok) {
+            if (slh128s_sign_digest(digest, rnd_optrand, sig2) != 0 ||
+                memcmp(sig2, exp_sig, CRYPTO_BYTES) == 0 ||
+                crypto_sign_verify(sig2, CRYPTO_BYTES, m, sizeof(m), pk) != 0) {
+                ok = 0;
+            }
+        }
+        /* After wipe, signing is refused until a new key is loaded. */
+        if (slh128s_wipe() != 0 ||
+            slh128s_sign_digest(digest, optrand, sig) != -2) {
+            ok = 0;
+        }
+    }
+
+    printf("ACVP_WRAPPER_ENVELOPE %s\n", ok ? "PASS" : "FAIL");
+    free(seed);
+    free(digest);
+    free(optrand);
+    free(exp_sig);
+    free(exp_pk);
+    return ok ? 0 : 1;
+}
+
 int main(void)
 {
     sha256_boundary_tests();
     top_cache_tests();
+
+    int failures = 0;
+    failures += acvp_keygen_tests();
+    failures += acvp_siggen_tests();
+    failures += acvp_sigver_tests();
+    failures += acvp_wrapper_envelope_test();
+    if (failures != 0) {
+        printf("ACVP FAILURES %d\n", failures);
+        return 1;
+    }
+
     printf("ALL C TESTS PASSED\n");
     return 0;
 }

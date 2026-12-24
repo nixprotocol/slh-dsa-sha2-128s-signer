@@ -5,8 +5,13 @@
  *   slh128s_sign_digest(digest32, optrand16, sig_out) -> 0
  *
  * The 32-byte digest is signed as FIPS 205 pure/empty-context message M:
- * the signer wraps it as M' = 0x00 || 0x00 || M. The secret key stays inside
- * the module; JS never receives it. One key per module instance.
+ * the signer wraps it as M' = 0x00 || 0x00 || M. One key per module instance.
+ *
+ * API containment only: the exported API never returns the secret key, but the
+ * module's linear memory (including g_sk and caller-provided seed buffers) is
+ * readable through the HEAPU8 export. The 48-byte seed is the first 48 bytes
+ * of g_sk and remains in module memory until slh128s_wipe(), which zeroes g_sk
+ * only (stack temporaries and caller buffers are not scrubbed).
  */
 #include <stddef.h>
 #include <stdint.h>
@@ -52,7 +57,8 @@ KEEP int slh128s_sign_digest(const unsigned char *digest32,
     return siglen == SPX_BYTES ? 0 : -4;
 }
 
-/* Wipe the in-memory secret key and allow a fresh key in this instance. */
+/* Wipe the stored secret key buffer and allow a fresh key in this instance.
+   Zeroes g_sk only; stack temporaries and caller-side copies are not scrubbed. */
 KEEP int slh128s_wipe(void)
 {
     volatile unsigned char *p = g_sk;

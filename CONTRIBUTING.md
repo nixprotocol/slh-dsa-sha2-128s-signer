@@ -16,6 +16,7 @@ node scripts/lint.mjs
 node scripts/test-c.mjs          # native C tests (no Emscripten)
 ./build-wasm.sh                  # rebuild dist/ and enforce pinned hashes
 node scripts/check-integrity.mjs # audit the built dist/ artifacts against pins
+node scripts/test-wasm.mjs       # WASM integration tests against dist/
 ```
 
 - Do not commit private keys, mnemonics used for funds, RPC credentials, `.env`
