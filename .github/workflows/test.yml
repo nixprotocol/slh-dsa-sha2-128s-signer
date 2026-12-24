@@ -43,3 +43,5 @@ jobs:
         run: ./build-wasm.sh
       - name: Audit built artifacts
         run: node scripts/check-integrity.mjs
+      - name: WASM integration tests
+        run: node scripts/test-wasm.mjs

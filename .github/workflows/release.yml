@@ -35,6 +35,8 @@ jobs:
         run: ./build-wasm.sh
       - name: Audit built artifacts
         run: node scripts/check-integrity.mjs
+      - name: WASM integration tests
+        run: node scripts/test-wasm.mjs
       - name: Publish WASM release artifact
         env:
           GH_TOKEN: ${{ github.token }}
